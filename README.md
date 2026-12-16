@@ -39,22 +39,23 @@ The project is primarily designed for subscription-based businesses and SaaS (So
    - `CF_WORKER_DOMAIN`: Your Cloudflare Worker domain.
    - `DEV_MODE`: Off unless set to `true`. In development mode every customer email goes to `DEV_EMAIL` instead of the customer, links in those emails carry no customer token, and nothing is sent when `DEV_EMAIL` is unset.
    - `DEV_EMAIL`: Test mailbox used only when `DEV_MODE` is `true`.
-   - Without `API_SECRET`, billing links carry no token and `/api/send-invoice` rejects every request. Invoice emails are still sent.
-   - `API_SECRET`: Shared secret, set with `wrangler secret put API_SECRET`. Required for `/api/send-invoice`. When it is unset, the endpoint rejects every request.
+   - `API_SECRET`: Admin bearer token for `/api/send-invoice`, set with `wrangler secret put API_SECRET`. When it is unset, only customer link tokens are accepted.
+   - `INVOICE_LINK_SECRET`: Separate key that signs customer billing links and Send Invoice buttons, set with `wrangler secret put INVOICE_LINK_SECRET`. Never reuse `API_SECRET` here. When it is unset, links carry no token and the billing page only offers to email a fresh link. Invoice emails are still sent.
+   - `STRIPE_WEBHOOK_SECRET`: Signing secret (`whsec_...`) of the Stripe webhook endpoint that points to `/webhook/stripe`, set with `wrangler secret put STRIPE_WEBHOOK_SECRET`. Copy it from the endpoint in the Stripe Dashboard. When it is unset, every webhook is rejected and no automatic invoice is sent.
 4. **Deploy to Cloudflare**: Use `wrangler deploy` to deploy the worker to Cloudflare.
 
 ## Usage
 
 - **Automatic Invoice Sending**: Once deployed, the worker will listen for Stripe `charge.succeeded` events and send invoices automatically.
 - **Manual Invoice Sending**: Send a POST request to `/api/send-invoice` with `Authorization: Bearer <API_SECRET>`. Parameters required are `customerId` and `chargeId`. The charge must belong to that customer.
-- **Billing History Page**: Customers can access their billing history via a URL like `https://your-worker-domain/billing/<customer-id>`.
+- **Billing History Page**: Customers open their billing history from the signed link in their invoice emails, `https://your-worker-domain/billing/<customer-id>?token=<view-token>`. A link without a valid token (including links sent before tokens existed) shows no customer data and offers to email a fresh link to the address on file.
 
 ## Providing Customers with Invoice URL
 
-To give customers access to their billing history and invoices, you can provide them with a direct link to their billing page. The URL format is `https://your-worker-domain/billing/<customer-id>`. Here's how you can generate and send this link:
+To give customers access to their billing history and invoices, you can provide them with a direct link to their billing page. The URL format is `https://your-worker-domain/billing/<customer-id>?token=<view-token>`. Here's how you can generate and send this link:
 
 1. **The Customer ID**: Use the Stripe customer ID as main identifier
-2. **Construct the URL**: Use the links the worker generates (invoice emails and the billing portal return URL already include them). They look like `https://your-worker-domain/billing/<customer-id>?token=<customer-token>`, where `customer-token` is the hex HMAC-SHA256 of `customer:<customer-id>` keyed with `API_SECRET` (see `customerToken` and `billingUrl` in `src/auth.ts`). Compute it server-side only, never in customer-facing code. A link without a valid token still shows billing history, but its Send Invoice button returns 401.
+2. **Construct the URL**: Use the links the worker generates (invoice emails, fresh link emails and the billing portal return URL already include them). The token is `<expiry>.<signature>`, an HMAC-SHA256 keyed with `INVOICE_LINK_SECRET` over the customer id and the expiry, valid for 30 days (see `signLinkToken` and `billingUrl` in `src/auth.ts`). Compute it server-side only, never in customer-facing code. An expired or invalid link shows no data and offers a fresh link instead.
 3. **Send the URL**: Include this URL in your communications with the customer, such as in the invoice email (which is already implemented in this project), or through other channels like a customer portal or notification system.
 
 This link will direct the customer to a page where they can view all past charges, download invoices, and access the Stripe billing portal to update their billing information.
@@ -78,7 +79,7 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 The worker automatically sets up the necessary Stripe webhook to listen for `charge.succeeded` events. You don't need to manually configure this in the Stripe Dashboard. The worker runs a scheduled task every minute to ensure the webhook is set up correctly using the `CF_WORKER_DOMAIN` provided. If the webhook is not present, it will be created.
 
-Note: Webhook signature verification is not implemented in this basic setup; for production, consider adding Stripe webhook signature verification for enhanced security.
+Every webhook request must carry a valid `Stripe-Signature` header for `STRIPE_WEBHOOK_SECRET`. Missing or invalid signatures get 400. If the scheduled task recreates the endpoint, copy the new signing secret from the Stripe Dashboard into `STRIPE_WEBHOOK_SECRET`.
 
 ## API Usage
 
@@ -91,7 +92,7 @@ Send a POST request to `/api/send-invoice` with the header `Authorization: Beare
 }
 ```
 
-Billing links sent by the worker carry a per customer `token` (HMAC of the customer id with `API_SECRET`). The billing page forwards it, so the Send Invoice button works only for that customer. Requests without the bearer secret or a matching token get 401, and a charge that does not belong to the customer gets 404.
+The billing page gives each Send Invoice button its own token, signed with `INVOICE_LINK_SECRET`, bound to that customer and that charge, and valid for 24 hours. Requests without the bearer secret or a matching token get 401, a charge that does not belong to the customer (or that Stripe reports missing) gets 404, and a Stripe failure while checking the charge gets 502 so the caller can retry.
 
 The API will fetch Stripe data to brand the email and PDF with the logo and brand color.
 

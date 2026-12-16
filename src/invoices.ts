@@ -1,11 +1,12 @@
 import { sendEmail } from "./email"
-import { getCompanyInfo, getSubscriptionInfo, getCustomerData, getChargeData, getFormattedVatNumber } from "./stripe"
+import { getCompanyInfo, getSubscriptionInfo, getCustomerData, getChargeData, getFormattedVatNumber, ChargeData } from "./stripe"
 import { createInvoicePDF } from "./pdf"
 import { billingUrl as buildBillingUrl, chargeBelongsToCustomer } from "./auth"
 import { isDevMode, resolveRecipient } from "./delivery"
 
 // Helper function to send invoice
-export async function sendInvoice(c: any, customerId: string, chargeId: string) {
+// The manual route passes the charge it already fetched, so Stripe is read once.
+export async function sendInvoice(c: any, customerId: string, chargeId: string, prefetchedCharge?: ChargeData) {
   // Fetch customer data from Stripe
   console.log("Fetching customer data from Stripe")
   const customerData = await getCustomerData(c, customerId)
@@ -14,7 +15,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
 
   // Fetch specific charge for the customer
   console.log("Fetching charge data from Stripe")
-  const chargeData = await getChargeData(c, chargeId)
+  const chargeData = prefetchedCharge ?? await getChargeData(c, chargeId)
   if (!chargeBelongsToCustomer(chargeData, customerId)) {
     console.log("Charge does not belong to customer, not sending invoice", chargeId)
     return
@@ -81,7 +82,6 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
     if (!companyAddress) missingFields.push("Company Address")
     if (!companyEmail) missingFields.push("Company Email")
     if (!formattedVatNumber) missingFields.push("VAT ID")
-    const webhookUrlGet = `https://${c.env.CF_WORKER_DOMAIN}/api/send-invoice?customerId=${customerId}&chargeId=${chargeId}`
     const webhookUrlPost = `https://${c.env.CF_WORKER_DOMAIN}/api/send-invoice`
     const notificationContent = `
       <html>
@@ -201,10 +201,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
               <p>Please update your Stripe account with the required business information.</p>
               <p>Once updated, you can resend the invoice using one of the following methods:</p>
               
-              <h3>Method 1: GET Request</h3>
-              <div class="code-block">${webhookUrlGet}</div>
-              
-              <h3>Method 2: POST Request</h3>
+              <h3>POST Request</h3>
               <div class="code-block">
               URL: ${webhookUrlPost}
               Header: Authorization: Bearer &lt;API_SECRET&gt;

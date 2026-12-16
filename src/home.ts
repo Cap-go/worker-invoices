@@ -10,6 +10,8 @@ export const home = async (c: any) => {
       if (!c.env.CF_WORKER_DOMAIN) missingVars.push('CF_WORKER_DOMAIN');
       if (!c.env.EMAIL_FROM) missingVars.push('EMAIL_FROM');
       if (!c.env.API_SECRET) missingVars.push('API_SECRET');
+      if (!c.env.INVOICE_LINK_SECRET) missingVars.push('INVOICE_LINK_SECRET');
+      if (!c.env.STRIPE_WEBHOOK_SECRET) missingVars.push('STRIPE_WEBHOOK_SECRET');
   
       // Check webhook status
       let webhookStatus = 'Unknown';

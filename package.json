@@ -6,7 +6,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler publish",
     "build": "echo 'No build step required'",
-    "test": "bun test"
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.0",

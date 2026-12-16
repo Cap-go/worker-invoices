@@ -48,7 +48,8 @@ export async function createInvoicePDF(
   await page.close()
 
   console.log(`PDF invoice generated successfully with Puppeteer`)
-  return pdfBuffer
+  // Puppeteer 2 returns a Uint8Array; the email attachment calls toString("base64").
+  return Buffer.from(pdfBuffer)
 }
 
 /**

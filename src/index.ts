@@ -1,24 +1,27 @@
 import { Hono } from 'hono';
 import { logger } from 'hono/logger'
+import Stripe from 'stripe';
 import { sendInvoice } from './invoices';
 import { home } from './home';
-import { billing, requestBillingLink } from './billing';
+import { billing, requestBillingLink, requestFreshLink } from './billing';
 import { webhookInit } from './webhook';
-import { canActForCustomer, chargeBelongsToCustomer } from './auth';
-import { getChargeData } from './stripe';
+import { canAct, chargeBelongsToCustomer, isStripeId } from './auth';
+import { getChargeData, ChargeData } from './stripe';
 import { devDeliveryBlocked, isStripeMissingResource } from './delivery';
 
-const app = new Hono<{ 
-  Bindings: { 
-    STRIPE_API_KEY: string; 
-    RESEND_API_KEY: string; 
-    CF_WORKER_DOMAIN: string; 
-    DEV_MODE: string;
-    DEV_EMAIL?: string;
-    EMAIL_FROM: string;
-    API_SECRET: string;
-  }
-}>();
+export type Bindings = {
+  STRIPE_API_KEY: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  RESEND_API_KEY: string;
+  CF_WORKER_DOMAIN: string;
+  DEV_MODE: string;
+  DEV_EMAIL?: string;
+  EMAIL_FROM: string;
+  API_SECRET?: string;
+  INVOICE_LINK_SECRET?: string;
+}
+
+const app = new Hono<{ Bindings: Bindings }>();
 
 // Log method and path only: billing links carry a customer token in the query string.
 app.use('*', logger((message: string, ...rest: string[]) => console.log(message.replace(/\?\S*/g, ''), ...rest)));
@@ -28,19 +31,19 @@ app.post('/api/send-invoice', async (c) => {
   try {
     const { customerId, chargeId, token } = await c.req.json();
     
-    if (!customerId || typeof customerId !== 'string') {
+    if (!isStripeId(customerId)) {
       return c.json({ error: 'Customer ID is required' }, 400 as any);
     }
-    if (!chargeId || typeof chargeId !== 'string') {
+    if (!isStripeId(chargeId)) {
       return c.json({ error: 'Charge ID is required' }, 400 as any);
     }
 
-    // Admin bearer token (API_SECRET) or a billing link token bound to this customer.
-    const allowed = await canActForCustomer({
+    // Admin bearer token (API_SECRET), or a send token (INVOICE_LINK_SECRET) bound to this customer and charge.
+    const allowed = await canAct({
       authHeader: c.req.header('Authorization'),
       token,
-      customerId,
-      secret: c.env.API_SECRET,
+      scope: { purpose: 'send', customerId, chargeId },
+      env: c.env,
     });
     if (!allowed) {
       return c.json({ error: 'Unauthorized' }, 401 as any);
@@ -50,7 +53,9 @@ app.post('/api/send-invoice', async (c) => {
       return c.json({ error: 'Email delivery is not configured' }, 503 as any);
     }
 
-    let charge;
+    // The charge is fetched once here and handed to sendInvoice, so a Stripe
+    // failure is reported to the caller instead of a 200 with nothing sent.
+    let charge: ChargeData | null;
     try {
       charge = await getChargeData(c, chargeId);
     } catch (error) {
@@ -61,12 +66,12 @@ app.post('/api/send-invoice', async (c) => {
       }
       charge = null;
     }
-    if (!chargeBelongsToCustomer(charge, customerId)) {
+    if (!charge || !chargeBelongsToCustomer(charge, customerId)) {
       return c.json({ error: 'Charge not found' }, 404 as any);
     }
 
     c.executionCtx.waitUntil(
-      sendInvoice(c, customerId, chargeId)
+      sendInvoice(c, customerId, chargeId, charge)
     )
 
     return c.json({ message: 'Invoice sent successfully' }, 200 as any);
@@ -79,23 +84,45 @@ app.post('/api/send-invoice', async (c) => {
 // Homepage to explain API usage, portal, webhook configuration, and status
 app.get('/', home);
 
-// Homepage to list past charges for a customer
+// Billing history for a customer. Needs a view token, otherwise offers a fresh link.
 app.get('/billing/:customerId', billing);
 
-// Endpoint to request a billing link via email
-app.get('/api/request-billing-link', requestBillingLink);
+// Emails a Stripe billing portal link. Needs the admin bearer or a view token.
+app.post('/api/request-billing-link', requestBillingLink);
 
-// Webhook endpoint for Stripe to auto-send invoices after a successful charge
+// Emails a fresh billing link to the address on file. Public, shows no data.
+app.post('/api/request-fresh-link', requestFreshLink);
+
+const webhookCryptoProvider = Stripe.createSubtleCryptoProvider();
+
+// Webhook endpoint for Stripe to auto-send invoices after a successful charge.
+// Every event must carry a valid Stripe-Signature for STRIPE_WEBHOOK_SECRET.
 app.post('/webhook/stripe', async (c) => {
+  const secret = c.env.STRIPE_WEBHOOK_SECRET;
+  if (!secret) {
+    console.error('STRIPE_WEBHOOK_SECRET is not set, rejecting webhook');
+    return c.json({ error: 'Webhook signing secret is not configured' }, 500 as any);
+  }
+  const signature = c.req.header('Stripe-Signature');
+  if (!signature) {
+    return c.json({ error: 'Missing Stripe signature' }, 400 as any);
+  }
+
+  let event: Stripe.Event;
   try {
-    const body = await c.req.json();
+    const rawBody = await c.req.text();
+    event = await Stripe.webhooks.constructEventAsync(rawBody, signature, secret, undefined, webhookCryptoProvider);
+  } catch (error) {
+    console.error('Invalid Stripe webhook signature');
+    return c.json({ error: 'Invalid Stripe signature' }, 400 as any);
+  }
+
+  try {
+    console.log('Webhook received:', event.type);
     
-    // Verify webhook signature (in a real implementation, use Stripe's webhook signature verification)
-    console.log('Webhook received:', body.type);
-    
-    if (body.type === 'charge.succeeded') {
-      const charge = body.data.object;
-      const customerId = charge.customer;
+    if (event.type === 'charge.succeeded') {
+      const charge = event.data.object;
+      const customerId = typeof charge.customer === 'string' ? charge.customer : charge.customer?.id;
       const chargeId = charge.id;
       
       if (customerId && chargeId) {

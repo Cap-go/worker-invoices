@@ -10,7 +10,8 @@ let stripe: Stripe | null = null;
 function initStripe(apiKey: string) {
   if (!stripe) {
     stripe = new Stripe(apiKey, {
-      apiVersion: '2025-04-30.basil',
+      // Pinned API version kept on purpose; the SDK types only list its latest version.
+      apiVersion: '2025-04-30.basil' as Stripe.StripeConfig['apiVersion'],
       typescript: true,
     });
   }
@@ -122,7 +123,7 @@ export async function getCustomerData(c: any, customerId: string): Promise<Custo
  */
 export async function getCompanyInfo(c: any): Promise<CompanyInfo> {
   const stripeClient = initStripe(c.env.STRIPE_API_KEY);
-  const account = await stripeClient.accounts.retrieve();
+  const account = await stripeClient.accounts.retrieveCurrent();
   let companyInfo: CompanyInfo = { 
     name: 'Not Set', 
     address: 'Not Set', 
@@ -485,7 +486,7 @@ export async function createWebhookEndpoint(c: any, url: string, events: string[
  */
 export async function getAccountInfo(c: any): Promise<any> {
   const stripeClient = initStripe(c.env.STRIPE_API_KEY);
-  return await stripeClient.accounts.retrieve();
+  return await stripeClient.accounts.retrieveCurrent();
 }
 
 export const formatCurrency = (amount: number, currency = "usd") => {

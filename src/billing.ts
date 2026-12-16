@@ -1,5 +1,5 @@
 import { sendEmail } from './email';
-import { billingUrl as buildBillingUrl, isCustomerTokenValid } from './auth';
+import { billingUrl as buildBillingUrl, canAct, isStripeId, sendToken, verifyLinkToken } from './auth';
 import { isDevMode, resolveRecipient } from './delivery';
 import { maskEmail as maskEmailUtil, renderHtml } from './utils';
 import { getCustomerData, getCustomerCharges, createBillingPortalSession, getCompanyInfo, getSubscriptionInfo, CompanyInfo, CustomerData, SubscriptionInfo } from './stripe';
@@ -7,9 +7,15 @@ import { getCustomerData, getCustomerCharges, createBillingPortalSession, getCom
 export const billing = async (c: any) => {
   try {
     const customerId = c.req.param('customerId');
-    // Only forward the token when it is valid for this customer (it is then a plain hex string).
+    // The page needs a valid, unexpired view token for this customer. Old links
+    // (no token, or the earlier unsigned format) get a page that shows no
+    // customer data and offers to email a fresh link to the address on file.
     const rawToken = c.req.query('token');
-    const tokenParam = await isCustomerTokenValid(rawToken, customerId, c.env.API_SECRET) ? `&token=${rawToken}` : '';
+    if (!isStripeId(customerId) || !await verifyLinkToken(rawToken, { purpose: 'view', customerId }, c.env.INVOICE_LINK_SECRET)) {
+      return c.html(freshLinkPage(c, isStripeId(customerId) ? customerId : null), 401 as any);
+    }
+    // Verified token: "<digits>.<hex>", safe to put back in the page.
+    const viewToken = rawToken as string;
     
     // Fetch customer data, company info, subscription, and charges in parallel
     const [customerData, companyInfo, subscriptionInfo, charges] = await Promise.all([
@@ -18,6 +24,15 @@ export const billing = async (c: any) => {
       getSubscriptionInfo(c, customerId),
       getCustomerCharges(c, customerId)
     ]);
+
+    // Each Send Invoice button gets its own token, bound to that charge.
+    const sendTokens = new Map<string, string | null>(
+      await Promise.all(charges.map(async (charge) => [charge.id, await sendToken(c, customerId, charge.id)] as [string, string | null]))
+    );
+    const sendTokenParam = (chargeId: string) => {
+      const token = sendTokens.get(chargeId);
+      return token ? `&token=${token}` : '';
+    };
     
     const name = customerData.name || 'Customer';
     const email = customerData.email || '';
@@ -62,7 +77,7 @@ export const billing = async (c: any) => {
               ''
             }
           </div>
-          <form id="billingLinkForm" onsubmit="event.preventDefault(); sendFormRequest('billingLinkForm', '/api/request-billing-link?customerId=${customerId}', 'Billing link sent to your email', 'Failed to send billing link');">
+          <form id="billingLinkForm" onsubmit="event.preventDefault(); sendFormRequest('billingLinkForm', '/api/request-billing-link?customerId=${customerId}&token=${viewToken}', 'Billing link sent to your email', 'Failed to send billing link', 'POST');">
             <button type="submit" class="btn btn-primary">Edit Billing Info</button>
           </form>
         </div>
@@ -83,7 +98,7 @@ export const billing = async (c: any) => {
                 <td class="amount">${charge.price_string}</td>
                 <td><span class="status-badge status-paid">Paid</span></td>
                 <td>
-                  <form id="invoiceForm-${charge.id}" onsubmit="event.preventDefault(); sendFormRequest('invoiceForm-${charge.id}', '/api/send-invoice?customerId=${customerId}&chargeId=${charge.id}${tokenParam}', 'Invoice sent to your email', 'Failed to send invoice', 'POST');">
+                  <form id="invoiceForm-${charge.id}" onsubmit="event.preventDefault(); sendFormRequest('invoiceForm-${charge.id}', '/api/send-invoice?customerId=${customerId}&chargeId=${charge.id}${sendTokenParam(charge.id)}', 'Invoice sent to your email', 'Failed to send invoice', 'POST');">
                     <button type="submit" class="action-link">Send Invoice</button>
                   </form>
                 </td>
@@ -120,9 +135,20 @@ export const billing = async (c: any) => {
 
 export const requestBillingLink = async (c: any) => {
   try {
-    const customerId = c.req.query('customerId');
-    if (!customerId) {
+    const body = await c.req.json().catch(() => ({}));
+    const customerId = body?.customerId;
+    if (!isStripeId(customerId)) {
       return c.json({ error: 'Customer ID is required' }, 400);
+    }
+    // The billing portal can change payment details: admin bearer or a view token for this customer.
+    const allowed = await canAct({
+      authHeader: c.req.header('Authorization'),
+      token: body?.token,
+      scope: { purpose: 'view', customerId },
+      env: c.env,
+    });
+    if (!allowed) {
+      return c.json({ error: 'Unauthorized' }, 401);
     }
 
     // Fetch customer data and company info in parallel
@@ -246,6 +272,67 @@ export const requestBillingLink = async (c: any) => {
     return c.json({ error: 'Internal server error' }, 500);
   }
 };
+
+// Page for a billing link without a valid token. It shows no customer data.
+function freshLinkPage(c: any, customerId: string | null): string {
+  const form = customerId
+    ? `<form id="freshLinkForm" onsubmit="event.preventDefault(); sendFormRequest('freshLinkForm', '/api/request-fresh-link?customerId=${customerId}', 'If this account exists, a fresh link is on its way to the email on file', 'Could not request a fresh link', 'POST');">
+            <button type="submit" class="btn btn-primary">Email me a fresh link</button>
+          </form>`
+    : '';
+  const content = `
+      <div class="card">
+        <div class="card-body">
+          <h1 class="page-title">This billing link has expired</h1>
+          <p>For your privacy, billing links now expire. We can email a fresh link to the address on file for this account.</p>
+          ${form}
+        </div>
+      </div>
+    `;
+  return renderHtml('Request a fresh billing link', content, c.env.CF_WORKER_DOMAIN);
+}
+
+// Emails a fresh billing link to the customer's address on file. Anyone can ask,
+// so the response never says whether the customer exists and the link only ever
+// goes to the registered address (or DEV_EMAIL, without a token, in development mode).
+export const requestFreshLink = async (c: any) => {
+  const body = await c.req.json().catch(() => ({}));
+  const customerId = body?.customerId;
+  if (!isStripeId(customerId)) {
+    return c.json({ error: 'Customer ID is required' }, 400);
+  }
+  c.executionCtx.waitUntil(sendFreshLink(c, customerId));
+  return c.json({ message: 'If this account exists, a fresh link is on its way to the email on file' }, 202);
+};
+
+export async function sendFreshLink(c: any, customerId: string): Promise<void> {
+  try {
+    const customerData = await getCustomerData(c, customerId);
+    const recipientEmail = resolveRecipient(c.env, customerData.email);
+    if (!recipientEmail) {
+      console.log('No recipient for a fresh billing link');
+      return;
+    }
+    const link = await buildBillingUrl(c, customerId, { withToken: !isDevMode(c.env) });
+    const emailContent = `
+      <html>
+        <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1f2937; line-height: 1.5;">
+          <p>Dear ${escapeHtml(customerData.name || 'Customer')},</p>
+          <p>Here is a fresh link to your billing history and invoices. It is valid for 30 days.</p>
+          <p><a href="${link}">View billing history</a></p>
+          <p>If you did not request this link, you can ignore this email.</p>
+        </body>
+      </html>
+    `;
+    await sendEmail(c, c.env.EMAIL_FROM, recipientEmail, 'Your billing history link', emailContent);
+  } catch (error) {
+    console.error('Error sending a fresh billing link:', (error as { type?: string })?.type ?? 'unknown');
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] as string));
+}
 
 // Using maskEmail utility function from utils.ts instead of defining it here
 
