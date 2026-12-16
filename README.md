@@ -39,6 +39,7 @@ The project is primarily designed for subscription-based businesses and SaaS (So
    - `CF_WORKER_DOMAIN`: Your Cloudflare Worker domain.
    - `DEV_MODE`: Off unless set to `true`. In development mode every customer email goes to `DEV_EMAIL` instead of the customer, links in those emails carry no customer token, and nothing is sent when `DEV_EMAIL` is unset.
    - `DEV_EMAIL`: Test mailbox used only when `DEV_MODE` is `true`.
+   - Without `API_SECRET`, billing links carry no token and `/api/send-invoice` rejects every request. Invoice emails are still sent.
    - `API_SECRET`: Shared secret, set with `wrangler secret put API_SECRET`. Required for `/api/send-invoice`. When it is unset, the endpoint rejects every request.
 4. **Deploy to Cloudflare**: Use `wrangler deploy` to deploy the worker to Cloudflare.
 

@@ -114,3 +114,13 @@ describe('email delivery', () => {
     expect(isStripeMissingResource(null)).toBe(false)
   })
 })
+
+describe('development delivery guard', () => {
+  it('blocks only DEV_MODE without DEV_EMAIL', async () => {
+    const { devDeliveryBlocked } = await import('../src/delivery')
+    expect(devDeliveryBlocked({ DEV_MODE: 'true' })).toBe(true)
+    expect(devDeliveryBlocked({ DEV_MODE: 'true', DEV_EMAIL: 'dev@example.com' })).toBe(false)
+    expect(devDeliveryBlocked({ DEV_MODE: 'false' })).toBe(false)
+    expect(devDeliveryBlocked(undefined)).toBe(false)
+  })
+})

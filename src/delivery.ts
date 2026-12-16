@@ -25,3 +25,8 @@ export function isStripeMissingResource(error: unknown): boolean {
   if (!e || typeof e !== 'object') return false
   return e.statusCode === 404 || e.code === 'resource_missing' || e.raw?.code === 'resource_missing'
 }
+
+// Development mode without a test mailbox: nothing can be delivered.
+export function devDeliveryBlocked(env: { DEV_MODE?: string; DEV_EMAIL?: string } | undefined): boolean {
+  return isDevMode(env) && resolveRecipient(env, 'placeholder@example.com') === null
+}

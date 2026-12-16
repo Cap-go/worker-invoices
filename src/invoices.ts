@@ -225,14 +225,20 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
         </body>
       </html>
     `
+    // Same delivery policy as the customer email: DEV_MODE sends to DEV_EMAIL only, or nowhere.
+    const notifyEmail = resolveRecipient(c.env, companyEmail)
+    if (!notifyEmail) {
+      console.log("DEV_MODE is on but DEV_EMAIL is not set, not sending the legal information notification")
+      return c.json({ error: "Invoice generation halted due to missing mandatory legal information" }, 500 as any)
+    }
     await sendEmail(
       c,
       c.env.EMAIL_FROM,
-      companyEmail,
+      notifyEmail,
       `Invoice Generation Issue #${invoiceNumber}`,
       notificationContent,
     )
-    console.log(`Notification email sent to ${companyEmail} about missing legal fields for invoice #${invoiceNumber}`)
+    console.log(`Notification email sent to ${notifyEmail} about missing legal fields for invoice #${invoiceNumber}`)
     return c.json(
       { error: "Invoice generation halted due to missing mandatory legal information, notification sent to company" },
       500 as any,

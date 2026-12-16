@@ -6,7 +6,7 @@ import { billing, requestBillingLink } from './billing';
 import { webhookInit } from './webhook';
 import { canActForCustomer, chargeBelongsToCustomer } from './auth';
 import { getChargeData } from './stripe';
-import { isStripeMissingResource } from './delivery';
+import { devDeliveryBlocked, isStripeMissingResource } from './delivery';
 
 const app = new Hono<{ 
   Bindings: { 
@@ -44,6 +44,10 @@ app.post('/api/send-invoice', async (c) => {
     });
     if (!allowed) {
       return c.json({ error: 'Unauthorized' }, 401 as any);
+    }
+
+    if (devDeliveryBlocked(c.env)) {
+      return c.json({ error: 'Email delivery is not configured' }, 503 as any);
     }
 
     let charge;
