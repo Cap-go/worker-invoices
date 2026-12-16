@@ -1,10 +1,14 @@
 import { sendEmail } from './email';
+import { billingUrl as buildBillingUrl, isCustomerTokenValid } from './auth';
 import { maskEmail as maskEmailUtil, renderHtml } from './utils';
 import { getCustomerData, getCustomerCharges, createBillingPortalSession, getCompanyInfo, getSubscriptionInfo, CompanyInfo, CustomerData, SubscriptionInfo } from './stripe';
 
 export const billing = async (c: any) => {
   try {
     const customerId = c.req.param('customerId');
+    // Only forward the token when it is valid for this customer (it is then a plain hex string).
+    const rawToken = c.req.query('token');
+    const tokenParam = await isCustomerTokenValid(rawToken, customerId, c.env.API_SECRET) ? `&token=${rawToken}` : '';
     
     // Fetch customer data, company info, subscription, and charges in parallel
     const [customerData, companyInfo, subscriptionInfo, charges] = await Promise.all([
@@ -78,7 +82,7 @@ export const billing = async (c: any) => {
                 <td class="amount">${charge.price_string}</td>
                 <td><span class="status-badge status-paid">Paid</span></td>
                 <td>
-                  <form id="invoiceForm-${charge.id}" onsubmit="event.preventDefault(); sendFormRequest('invoiceForm-${charge.id}', '/api/send-invoice?customerId=${customerId}&chargeId=${charge.id}', 'Invoice sent to your email', 'Failed to send invoice', 'POST');">
+                  <form id="invoiceForm-${charge.id}" onsubmit="event.preventDefault(); sendFormRequest('invoiceForm-${charge.id}', '/api/send-invoice?customerId=${customerId}&chargeId=${charge.id}${tokenParam}', 'Invoice sent to your email', 'Failed to send invoice', 'POST');">
                     <button type="submit" class="action-link">Send Invoice</button>
                   </form>
                 </td>
@@ -132,7 +136,7 @@ export const requestBillingLink = async (c: any) => {
     }
 
     // Create a billing portal session
-    const portalUrl = await createBillingPortalSession(c, customerId, `https://${c.env.CF_WORKER_DOMAIN}/billing/${customerId}`);
+    const portalUrl = await createBillingPortalSession(c, customerId, await buildBillingUrl(c, customerId));
 
     // Send email with billing link using WorkerMailer
     const emailContent = `

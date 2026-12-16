@@ -4,6 +4,8 @@ import { sendInvoice } from './invoices';
 import { home } from './home';
 import { billing, requestBillingLink } from './billing';
 import { webhookInit } from './webhook';
+import { canActForCustomer, chargeBelongsToCustomer } from './auth';
+import { getChargeData } from './stripe';
 
 const app = new Hono<{ 
   Bindings: { 
@@ -11,7 +13,8 @@ const app = new Hono<{
     RESEND_API_KEY: string; 
     CF_WORKER_DOMAIN: string; 
     DEV_MODE: string; 
-    EMAIL_FROM: string 
+    EMAIL_FROM: string;
+    API_SECRET: string;
   }
 }>();
 
@@ -20,13 +23,29 @@ app.use('*', logger());
 // API endpoint for sending invoices manually
 app.post('/api/send-invoice', async (c) => {
   try {
-    const { customerId, chargeId } = await c.req.json();
+    const { customerId, chargeId, token } = await c.req.json();
     
-    if (!customerId) {
+    if (!customerId || typeof customerId !== 'string') {
       return c.json({ error: 'Customer ID is required' }, 400 as any);
     }
-    if (!chargeId) {
+    if (!chargeId || typeof chargeId !== 'string') {
       return c.json({ error: 'Charge ID is required' }, 400 as any);
+    }
+
+    // Admin bearer token (API_SECRET) or a billing link token bound to this customer.
+    const allowed = await canActForCustomer({
+      authHeader: c.req.header('Authorization'),
+      token,
+      customerId,
+      secret: c.env.API_SECRET,
+    });
+    if (!allowed) {
+      return c.json({ error: 'Unauthorized' }, 401 as any);
+    }
+
+    const charge = await getChargeData(c, chargeId).catch(() => null);
+    if (!chargeBelongsToCustomer(charge, customerId)) {
+      return c.json({ error: 'Charge not found' }, 404 as any);
     }
 
     c.executionCtx.waitUntil(

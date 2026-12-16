@@ -1,6 +1,7 @@
 import { sendEmail } from "./email"
 import { getCompanyInfo, getSubscriptionInfo, getCustomerData, getChargeData, getFormattedVatNumber } from "./stripe"
 import { createInvoicePDF } from "./pdf"
+import { billingUrl as buildBillingUrl, chargeBelongsToCustomer } from "./auth"
 
 // Helper function to send invoice
 export async function sendInvoice(c: any, customerId: string, chargeId: string) {
@@ -13,6 +14,10 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
   // Fetch specific charge for the customer
   console.log("Fetching charge data from Stripe")
   const chargeData = await getChargeData(c, chargeId)
+  if (!chargeBelongsToCustomer(chargeData, customerId)) {
+    console.log("Charge does not belong to customer, not sending invoice", chargeId)
+    return
+  }
   const chargeDate = chargeData.created
     ? formatDateInWords(new Date(chargeData.created * 1000))
     : "N/A"
@@ -261,7 +266,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
   }
 
   // Construct email content with Stripe-like styling
-  const billingUrl = `https://${c.env.CF_WORKER_DOMAIN}/billing/${customerId}`
+  const billingUrl = await buildBillingUrl(c, customerId)
   const stripeCustomerPortalUrl = `https://billing.stripe.com/p/login/customer/${customerId}`
 
   const emailContent = `
@@ -512,7 +517,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
               </div>
 
               <div style="margin-top: 20px; font-size: 14px;">
-                <a href="https://${c.env.CF_WORKER_DOMAIN}/billing/${customerId}" style="color: #635bff; text-decoration: none;">View all past invoices</a>
+                <a href="${billingUrl}" style="color: #635bff; text-decoration: none;">View all past invoices</a>
               </div>
             </div>
           </div>

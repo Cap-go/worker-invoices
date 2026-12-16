@@ -70,6 +70,7 @@ export interface ChargeData {
   };
   created: number;
   id: string;
+  customer: string | null;
 }
 
 /**
@@ -399,6 +400,7 @@ export async function getCustomerCharges(c: any, customerId: string): Promise<Ar
     currency: charge.currency,
     description: charge.description || 'No description',
     payment_method_details: charge.payment_method_details as { type: string; card: { brand: string; last4: string } },
+    customer: typeof charge.customer === 'string' ? charge.customer : charge.customer?.id ?? null,
   }));
 }
 
@@ -419,6 +421,7 @@ export async function getChargeData(c: any, chargeId: string): Promise<ChargeDat
     currency: charge.currency,
     description: charge.description || 'No description',
     payment_method_details: charge.payment_method_details as { type: string; card: { brand: string; last4: string } },
+    customer: typeof charge.customer === 'string' ? charge.customer : charge.customer?.id ?? null,
   };
 }
 

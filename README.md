@@ -38,12 +38,13 @@ The project is primarily designed for subscription-based businesses and SaaS (So
    - `RESEND_API_KEY`: Your Resend API key for sending emails. <a href="https://resend.com/api-keys" target="_blank">Go to Resend API keys dashboard</a>
    - `CF_WORKER_DOMAIN`: Your Cloudflare Worker domain.
    - `DEV_MODE`: Set to 'true' for development mode to send emails to a company email address.
+   - `API_SECRET`: Shared secret, set with `wrangler secret put API_SECRET`. Required for `/api/send-invoice`. When it is unset, the endpoint rejects every request.
 4. **Deploy to Cloudflare**: Use `wrangler deploy` to deploy the worker to Cloudflare.
 
 ## Usage
 
 - **Automatic Invoice Sending**: Once deployed, the worker will listen for Stripe `charge.succeeded` events and send invoices automatically.
-- **Manual Invoice Sending**: Use the `/api/send-invoice` endpoint with a POST or GET request to manually send an invoice. Parameters required are `customerId` and `chargeId`.
+- **Manual Invoice Sending**: Send a POST request to `/api/send-invoice` with `Authorization: Bearer <API_SECRET>`. Parameters required are `customerId` and `chargeId`. The charge must belong to that customer.
 - **Billing History Page**: Customers can access their billing history via a URL like `https://your-worker-domain/billing/<customer-id>`.
 
 ## Providing Customers with Invoice URL
@@ -79,7 +80,7 @@ Note: Webhook signature verification is not implemented in this basic setup; for
 
 ## API Usage
 
-Send a POST request to `/api/send-invoice` with the following JSON body for manual invoicing:
+Send a POST request to `/api/send-invoice` with the header `Authorization: Bearer <API_SECRET>` and the following JSON body for manual invoicing:
 
 ```json
 {
@@ -88,7 +89,7 @@ Send a POST request to `/api/send-invoice` with the following JSON body for manu
 }
 ```
 
-Alternatively, use a GET request to `/api/send-invoice?customerId=your-customer-id&chargeId=your-charge-id` to resend an invoice.
+Billing links sent by the worker carry a per customer `token` (HMAC of the customer id with `API_SECRET`). The billing page forwards it, so the Send Invoice button works only for that customer. Requests without the bearer secret or a matching token get 401, and a charge that does not belong to the customer gets 404.
 
 The API will fetch Stripe data to brand the email and PDF with the logo and brand color.
 

@@ -177,6 +177,7 @@ export const home = async (c: any) => {
             </div>
             <div class="code-block" id="api-post-example">
               <span class="code-keyword">POST</span> <span class="code-url">https://${c.env.CF_WORKER_DOMAIN}/api/send-invoice</span>
+              <span class="code-property">Authorization</span>: <span class="code-string">Bearer &lt;API_SECRET&gt;</span>
               <span class="code-bracket">{</span>
                 <span class="code-property">"customerId"</span>: <span class="code-string">"your-customer-id"</span>,
                 <span class="code-property">"chargeId"</span>: <span class="code-string">"your-charge-id"</span>
