@@ -133,11 +133,14 @@ app.post('/webhook/stripe', async (c) => {
       const chargeId = charge.id;
       
       if (customerId && chargeId) {
-        // Answer non-2xx when nothing can be delivered, so Stripe retries the
-        // event once DEV_EMAIL is set instead of dropping the invoice.
+        // Development mode without a test mailbox: acknowledge and send nothing.
+        // A non-2xx here would make Stripe redeliver the event later, possibly
+        // after DEV_MODE is turned off, and the customer would then get a test
+        // period invoice with a signed link. Such charges are recovered by hand
+        // (see README) from their exact charge ID.
         if (devDeliveryBlocked(c.env)) {
-          console.log('DEV_MODE is on but DEV_EMAIL is not set, asking Stripe to retry');
-          return c.json({ error: 'Email delivery is not configured' }, 503 as any);
+          console.log(`DEV_MODE is on but DEV_EMAIL is not set, not sending invoice for charge ${chargeId}`);
+          return c.json({ message: 'Development mode without DEV_EMAIL, invoice not sent' }, 200 as any);
         }
         c.executionCtx.waitUntil(
           sendInvoice(c, customerId, chargeId).catch((error) => logSendFailure(chargeId, error))

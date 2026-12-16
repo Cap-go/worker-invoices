@@ -15,7 +15,9 @@ export function resolveRecipient(env: { DEV_MODE?: string; DEV_EMAIL?: string } 
     return devEmail || null
   }
   const email = typeof customerEmail === 'string' ? customerEmail.trim() : ''
-  return email || null
+  // Anything that is not an address (empty, or an old placeholder such as
+  // 'Unknown') means there is no recipient, so nothing is sent.
+  return email.includes('@') ? email : null
 }
 
 // True only when Stripe says the object does not exist. Network errors, rate

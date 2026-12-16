@@ -12,4 +12,6 @@ export const sendEmail = async (c: any, from: string, to: string, subject: strin
       attachments,
     });
     throwOnResendError(result);
+    // The Resend email ID lets an operator look the send up in Resend.
+    return result?.data?.id ?? null;
 }

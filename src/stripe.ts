@@ -110,7 +110,8 @@ export async function getCustomerData(c: any, customerId: string): Promise<Custo
   const taxId = customer.tax_ids?.data[0].value;
   return {
     name: customer.name || 'Unknown',
-    email: customer.email || 'Unknown',
+    // No placeholder: an empty email means no address on file, never a recipient.
+    email: customer.email || '',
     address: customer.address as CustomerAddress || undefined,
     vatId: taxId ? await getFormattedVatNumber(c, taxId) : 'Unknown',
   };

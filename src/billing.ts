@@ -317,12 +317,22 @@ export async function sendFreshLink(c: any, customerId: string): Promise<void> {
       console.log('No recipient for a fresh billing link');
       return;
     }
-    const link = await buildBillingUrl(c, customerId, { withToken: !isDevMode(c.env) });
+    const devMode = isDevMode(c.env);
+    // Without the signing key the link would carry no token and only reopen this
+    // same prompt, so outside development mode nothing is sent.
+    if (!devMode && !c.env.INVOICE_LINK_SECRET) {
+      console.log('INVOICE_LINK_SECRET is not set, not sending a fresh billing link that could not open the page');
+      return;
+    }
+    const link = await buildBillingUrl(c, customerId, { withToken: !devMode });
+    const validity = devMode
+      ? 'This development mode link carries no token, so it only opens the page that offers a fresh link.'
+      : 'It is valid for 30 days.';
     const emailContent = `
       <html>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1f2937; line-height: 1.5;">
           <p>Dear ${escapeHtml(customerData.name || 'Customer')},</p>
-          <p>Here is a fresh link to your billing history and invoices. It is valid for 30 days.</p>
+          <p>Here is a fresh link to your billing history and invoices. ${validity}</p>
           <p><a href="${link}">View billing history</a></p>
           <p>If you did not request this link, you can ignore this email.</p>
         </body>

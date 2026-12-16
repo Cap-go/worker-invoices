@@ -283,6 +283,41 @@ describe('POST /api/request-fresh-link', () => {
     expect(html).not.toContain('token=')
   })
 
+  it('sends nothing when the customer has no email on file', async () => {
+    getCustomerData.mockImplementation(async () => ({ name: 'Jane Customer', email: '' }))
+    const res = await app.fetch(postJson('/api/request-fresh-link', { customerId: 'cus_1' }), env, ctx)
+    expect(res.status).toBe(202)
+    await settle()
+    expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it('never sends to the old Unknown placeholder', async () => {
+    getCustomerData.mockImplementation(async () => ({ name: 'Jane Customer', email: 'Unknown' }))
+    const res = await app.fetch(postJson('/api/request-fresh-link', { customerId: 'cus_1' }), env, ctx)
+    expect(res.status).toBe(202)
+    await settle()
+    expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing outside DEV_MODE without INVOICE_LINK_SECRET, since the link could not open the page', async () => {
+    const res = await app.fetch(postJson('/api/request-fresh-link', { customerId: 'cus_1' }), { ...env, INVOICE_LINK_SECRET: '' }, ctx)
+    expect(res.status).toBe(202)
+    await settle()
+    expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it('promises 30 days only for a tokened link', async () => {
+    await app.fetch(postJson('/api/request-fresh-link', { customerId: 'cus_1' }), env, ctx)
+    await settle()
+    expect(String(sendEmail.mock.calls[0][4])).toContain('valid for 30 days')
+    sendEmail.mockClear()
+    await app.fetch(postJson('/api/request-fresh-link', { customerId: 'cus_1' }), { ...env, DEV_MODE: 'true', DEV_EMAIL: 'dev@example.test' }, ctx)
+    await settle()
+    const html = String(sendEmail.mock.calls[0][4])
+    expect(html).not.toContain('30 days')
+    expect(html).toContain('carries no token')
+  })
+
   it('rejects an invalid customer id', async () => {
     const res = await app.fetch(postJson('/api/request-fresh-link', { customerId: '<x>' }), env, ctx)
     expect(res.status).toBe(400)
@@ -307,9 +342,9 @@ describe('POST /webhook/stripe', () => {
     expect(sendInvoice.mock.calls[0].slice(1, 3)).toEqual(['cus_1', 'ch_1'])
   })
 
-  it('answers 503 and sends nothing in DEV_MODE without DEV_EMAIL, so Stripe retries', async () => {
+  it('acknowledges and sends nothing in DEV_MODE without DEV_EMAIL, so no later redelivery can reach a customer', async () => {
     const res = await app.fetch(await signed(event('charge.succeeded')), { ...env, DEV_MODE: 'true', DEV_EMAIL: '' }, ctx)
-    expect(res.status).toBe(503)
+    expect(res.status).toBe(200)
     expect(sendInvoice).not.toHaveBeenCalled()
   })
 

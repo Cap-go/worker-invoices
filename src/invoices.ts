@@ -550,7 +550,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
 
   // Send email using nodemailer
   console.log(`Sending invoice for charge ${chargeId} to ${recipientEmail}`)
-  await sendEmail(c, c.env.EMAIL_FROM, recipientEmail, `Invoice from ${companyName}`, emailContent, [
+  const resendId = await sendEmail(c, c.env.EMAIL_FROM, recipientEmail, `Invoice from ${companyName}`, emailContent, [
     {
       filename: `invoice_${invoiceNumber}.pdf`,
       content: pdfBuffer.toString("base64"),
@@ -558,7 +558,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
     },
   ])
 
-  console.log(`Invoice sent for charge ${chargeId} to ${recipientEmail} with invoice #${invoiceNumber}`)
+  console.log(`Invoice sent for charge ${chargeId} to ${recipientEmail} with invoice #${invoiceNumber}, Resend id ${resendId ?? 'unknown'}`)
   return 
 }
 

@@ -142,6 +142,14 @@ describe('email delivery', () => {
     expect(resolveRecipient({ DEV_MODE: 'false', DEV_EMAIL: 'dev@example.com' }, 'customer@example.com')).toBe('customer@example.com')
   })
 
+  it('outside DEV_MODE treats a missing or placeholder email as no recipient', async () => {
+    const { resolveRecipient } = await import('../src/delivery')
+    expect(resolveRecipient({ DEV_MODE: 'false' }, '')).toBeNull()
+    expect(resolveRecipient({ DEV_MODE: 'false' }, 'Unknown')).toBeNull()
+    expect(resolveRecipient({ DEV_MODE: 'false' }, null)).toBeNull()
+    expect(resolveRecipient({ DEV_MODE: 'false' }, ' jane@example.com ')).toBe('jane@example.com')
+  })
+
   it('in DEV_MODE sends only to DEV_EMAIL, and nowhere when it is unset', async () => {
     const { resolveRecipient } = await import('../src/delivery')
     expect(resolveRecipient({ DEV_MODE: 'true', DEV_EMAIL: 'dev@example.com' }, 'customer@example.com')).toBe('dev@example.com')
