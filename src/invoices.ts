@@ -2,6 +2,7 @@ import { sendEmail } from "./email"
 import { getCompanyInfo, getSubscriptionInfo, getCustomerData, getChargeData, getFormattedVatNumber } from "./stripe"
 import { createInvoicePDF } from "./pdf"
 import { billingUrl as buildBillingUrl, chargeBelongsToCustomer } from "./auth"
+import { isDevMode, resolveRecipient } from "./delivery"
 
 // Helper function to send invoice
 export async function sendInvoice(c: any, customerId: string, chargeId: string) {
@@ -64,9 +65,9 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
   const invoiceNumber = `${datePart}${hash.toString().padStart(5, "0")}`
 
   // Check for mandatory legal fields for invoice
-  const isDevMode = c.env.DEV_MODE === "true"
+  const devMode = isDevMode(c.env)
   const mandatoryFieldsMissing = !companyName || !companyAddress || !companyEmail || !formattedVatNumber
-  const recipientEmail = isDevMode ? "martindonadieu@gmail.com" : email
+  const recipientEmail = resolveRecipient(c.env, email)
 
   if (mandatoryFieldsMissing && !companyEmail) {
     console.log("Mandatory legal fields for invoice are missing and no company email available to notify.")
@@ -267,7 +268,13 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
   }
 
   // Construct email content with Stripe-like styling
-  const billingUrl = await buildBillingUrl(c, customerId)
+  if (!recipientEmail) {
+    console.log(devMode ? "DEV_MODE is on but DEV_EMAIL is not set, not sending invoice" : "Customer has no email, not sending invoice")
+    return
+  }
+
+  // Development mode mail goes to a shared mailbox: never include the customer token there.
+  const billingUrl = await buildBillingUrl(c, customerId, { withToken: !devMode })
   const stripeCustomerPortalUrl = `https://billing.stripe.com/p/login/customer/${customerId}`
 
   const emailContent = `

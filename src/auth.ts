@@ -60,9 +60,9 @@ export function chargeBelongsToCustomer(charge: { customer?: string | null } | n
   return !!charge && typeof charge.customer === 'string' && charge.customer.length > 0 && charge.customer === customerId
 }
 
-export async function billingUrl(c: any, customerId: string): Promise<string> {
+export async function billingUrl(c: any, customerId: string, opts: { withToken?: boolean } = {}): Promise<string> {
   const base = 'https://' + c.env.CF_WORKER_DOMAIN + '/billing/' + customerId
-  if (!hasSecret(c.env.API_SECRET)) {
+  if (opts.withToken === false || !hasSecret(c.env.API_SECRET)) {
     return base
   }
   return base + '?token=' + await customerToken(c.env.API_SECRET, customerId)

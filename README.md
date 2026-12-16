@@ -37,7 +37,8 @@ The project is primarily designed for subscription-based businesses and SaaS (So
    - `STRIPE_API_KEY`: Your Stripe API key. <a href="https://dashboard.stripe.com/apikeys" target="_blank">Go to Stripe API keys dashboard (create an unrestricted key for full access)</a>
    - `RESEND_API_KEY`: Your Resend API key for sending emails. <a href="https://resend.com/api-keys" target="_blank">Go to Resend API keys dashboard</a>
    - `CF_WORKER_DOMAIN`: Your Cloudflare Worker domain.
-   - `DEV_MODE`: Set to 'true' for development mode to send emails to a company email address.
+   - `DEV_MODE`: Off unless set to `true`. In development mode every customer email goes to `DEV_EMAIL` instead of the customer, links in those emails carry no customer token, and nothing is sent when `DEV_EMAIL` is unset.
+   - `DEV_EMAIL`: Test mailbox used only when `DEV_MODE` is `true`.
    - `API_SECRET`: Shared secret, set with `wrangler secret put API_SECRET`. Required for `/api/send-invoice`. When it is unset, the endpoint rejects every request.
 4. **Deploy to Cloudflare**: Use `wrangler deploy` to deploy the worker to Cloudflare.
 

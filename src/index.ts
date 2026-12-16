@@ -6,13 +6,15 @@ import { billing, requestBillingLink } from './billing';
 import { webhookInit } from './webhook';
 import { canActForCustomer, chargeBelongsToCustomer } from './auth';
 import { getChargeData } from './stripe';
+import { isStripeMissingResource } from './delivery';
 
 const app = new Hono<{ 
   Bindings: { 
     STRIPE_API_KEY: string; 
     RESEND_API_KEY: string; 
     CF_WORKER_DOMAIN: string; 
-    DEV_MODE: string; 
+    DEV_MODE: string;
+    DEV_EMAIL?: string;
     EMAIL_FROM: string;
     API_SECRET: string;
   }
@@ -44,7 +46,17 @@ app.post('/api/send-invoice', async (c) => {
       return c.json({ error: 'Unauthorized' }, 401 as any);
     }
 
-    const charge = await getChargeData(c, chargeId).catch(() => null);
+    let charge;
+    try {
+      charge = await getChargeData(c, chargeId);
+    } catch (error) {
+      if (!isStripeMissingResource(error)) {
+        // Stripe could not be reached or failed: the charge may exist, so let the caller retry.
+        console.error('Charge lookup failed', (error as { type?: string })?.type ?? 'unknown');
+        return c.json({ error: 'Could not verify the charge, try again later' }, 502 as any);
+      }
+      charge = null;
+    }
     if (!chargeBelongsToCustomer(charge, customerId)) {
       return c.json({ error: 'Charge not found' }, 404 as any);
     }

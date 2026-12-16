@@ -1,5 +1,6 @@
 import { sendEmail } from './email';
 import { billingUrl as buildBillingUrl, isCustomerTokenValid } from './auth';
+import { isDevMode, resolveRecipient } from './delivery';
 import { maskEmail as maskEmailUtil, renderHtml } from './utils';
 import { getCustomerData, getCustomerCharges, createBillingPortalSession, getCompanyInfo, getSubscriptionInfo, CompanyInfo, CustomerData, SubscriptionInfo } from './stripe';
 
@@ -135,8 +136,16 @@ export const requestBillingLink = async (c: any) => {
       return c.json({ error: 'No email found for customer' }, 400);
     }
 
-    // Create a billing portal session
-    const portalUrl = await createBillingPortalSession(c, customerId, await buildBillingUrl(c, customerId));
+    const devMode = isDevMode(c.env);
+    const recipientEmail = resolveRecipient(c.env, email);
+    if (!recipientEmail) {
+      console.log('DEV_MODE is on but DEV_EMAIL is not set, not sending billing link');
+      return c.json({ error: 'Email delivery is not configured' }, 503);
+    }
+
+    // Create a billing portal session. Development mode mail goes to a shared
+    // mailbox, so the return link carries no customer token there.
+    const portalUrl = await createBillingPortalSession(c, customerId, await buildBillingUrl(c, customerId, { withToken: !devMode }));
 
     // Send email with billing link using WorkerMailer
     const emailContent = `
@@ -226,9 +235,7 @@ export const requestBillingLink = async (c: any) => {
       </html>
     `;
 
-    // Send email to actual email address
-    const isDevMode = c.env.DEV_MODE === 'true';
-    const recipientEmail = isDevMode ? 'martindonadieu@gmail.com': email;
+    // Send to the customer, or to DEV_EMAIL in development mode
 
     console.log(`Sending email to ${recipientEmail} with billing link`);
     await sendEmail(c, c.env.EMAIL_FROM, recipientEmail, 'Update Your Billing Information', emailContent);

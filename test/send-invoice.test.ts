@@ -79,3 +79,38 @@ describe('request logging', () => {
     expect(lines.join('\n')).not.toContain('deadbeef')
   })
 })
+
+describe('email delivery', () => {
+  it('sends to the customer unless DEV_MODE is exactly true', async () => {
+    const { resolveRecipient, isDevMode } = await import('../src/delivery')
+    expect(isDevMode(undefined)).toBe(false)
+    expect(isDevMode({ DEV_MODE: 'false' })).toBe(false)
+    expect(isDevMode({ DEV_MODE: 'TRUE' })).toBe(false)
+    expect(resolveRecipient({}, 'customer@example.com')).toBe('customer@example.com')
+    expect(resolveRecipient({ DEV_MODE: 'false', DEV_EMAIL: 'dev@example.com' }, 'customer@example.com')).toBe('customer@example.com')
+  })
+
+  it('in DEV_MODE sends only to DEV_EMAIL, and nowhere when it is unset', async () => {
+    const { resolveRecipient } = await import('../src/delivery')
+    expect(resolveRecipient({ DEV_MODE: 'true', DEV_EMAIL: 'dev@example.com' }, 'customer@example.com')).toBe('dev@example.com')
+    expect(resolveRecipient({ DEV_MODE: 'true' }, 'customer@example.com')).toBeNull()
+    expect(resolveRecipient({ DEV_MODE: 'true', DEV_EMAIL: '  ' }, 'customer@example.com')).toBeNull()
+  })
+
+  it('keeps the customer token out of links when asked', async () => {
+    const { billingUrl } = await import('../src/auth')
+    const c = { env: { CF_WORKER_DOMAIN: 'invoices.example.com', API_SECRET: 's3cret' } }
+    expect(await billingUrl(c, 'cus_1')).toContain('?token=')
+    expect(await billingUrl(c, 'cus_1', { withToken: false })).toBe('https://invoices.example.com/billing/cus_1')
+  })
+
+  it('treats only a missing Stripe object as not found', async () => {
+    const { isStripeMissingResource } = await import('../src/delivery')
+    expect(isStripeMissingResource({ statusCode: 404, code: 'resource_missing' })).toBe(true)
+    expect(isStripeMissingResource({ raw: { code: 'resource_missing' } })).toBe(true)
+    expect(isStripeMissingResource({ statusCode: 500 })).toBe(false)
+    expect(isStripeMissingResource({ type: 'StripeConnectionError' })).toBe(false)
+    expect(isStripeMissingResource(new Error('network down'))).toBe(false)
+    expect(isStripeMissingResource(null)).toBe(false)
+  })
+})
