@@ -20,7 +20,7 @@
     "EMAIL_FROM": "Billing [YOUR COMPANY] <noreply@[YOUR COMPANY].app>",
     "STRIPE_API_KEY": "***",
     "CF_WORKER_DOMAIN": "invoices.[YOUR COMPANY].app",
-    "DEV_MODE": "false",
+    "DEV_MODE": "true",
     "DEV_EMAIL": ""
   },
   "browser": {
