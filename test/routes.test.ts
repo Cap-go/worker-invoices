@@ -24,8 +24,10 @@ const getCustomerCharges = mock(async (_c: any, _id: string): Promise<any[]> => 
 const createBillingPortalSession = mock(async (): Promise<string> => 'https://billing.stripe.test/session')
 const sendEmail = mock(async (..._args: any[]) => {})
 const sendInvoice = mock(async (..._args: any[]) => {})
+const getFormattedVatNumber = mock(async (_c: any, v: string): Promise<string> => v)
 
-mock.module('../src/stripe', () => ({ ...stripeActual, getChargeData, getCustomerData, getCompanyInfo, getSubscriptionInfo, getCustomerCharges, createBillingPortalSession }))
+mock.module('../src/stripe', () => ({ ...stripeActual, getChargeData, getCustomerData, getCompanyInfo, getSubscriptionInfo, getCustomerCharges, createBillingPortalSession, getFormattedVatNumber }))
+mock.module('../src/pdf', () => ({ createInvoicePDF: async () => Buffer.from('pdf') }))
 mock.module('../src/email', () => ({ sendEmail }))
 mock.module('../src/invoices', () => ({ ...invoicesActual, sendInvoice }))
 
@@ -156,6 +158,52 @@ describe('sendInvoice ownership guard', () => {
     await realSendInvoice(c, 'cus_1', 'ch_1', charge('ch_1', 'cus_2') as any)
     expect(getChargeData).not.toHaveBeenCalled()
     expect(sendEmail).not.toHaveBeenCalled()
+  })
+})
+
+describe('sendInvoice delivery policy (real sender)', () => {
+  const ctxFor = (e: Record<string, string>) => ({ env: e, executionCtx: ctx, json: (body: unknown, status?: number) => ({ body, status }) })
+  const tagOf = (call: any[]) => call[6]
+
+  it('live: sends to the customer with a tokened billing link and the charge tag', async () => {
+    await realSendInvoice(ctxFor(env), 'cus_1', 'ch_1')
+    expect(sendEmail).toHaveBeenCalledTimes(1)
+    const call = sendEmail.mock.calls[0]
+    expect(call[2]).toBe('jane@customer.test')
+    expect(String(call[4])).toMatch(/billing\/cus_1\?token=/)
+    expect(tagOf(call)).toEqual([{ name: 'charge_id', value: 'ch_1' }])
+  })
+
+  it('development: sends only to DEV_EMAIL and the link carries no token', async () => {
+    await realSendInvoice(ctxFor({ ...env, DEV_MODE: 'true', DEV_EMAIL: 'dev@example.test' }), 'cus_1', 'ch_1')
+    expect(sendEmail).toHaveBeenCalledTimes(1)
+    const call = sendEmail.mock.calls[0]
+    expect(call[2]).toBe('dev@example.test')
+    expect(String(call[4])).toContain('billing/cus_1')
+    expect(String(call[4])).not.toContain('token=')
+  })
+
+  it('sends nothing when the customer has no email on file', async () => {
+    getCustomerData.mockImplementation(async () => ({ name: 'Jane Customer', email: '' }))
+    await realSendInvoice(ctxFor(env), 'cus_1', 'ch_1')
+    expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it('missing legal fields: notifies the company email live and DEV_EMAIL in development, never the customer', async () => {
+    getCompanyInfo.mockImplementation(async () => ({ ...company, vatId: '' }))
+    try {
+      await realSendInvoice(ctxFor(env), 'cus_1', 'ch_1')
+      expect(sendEmail).toHaveBeenCalledTimes(1)
+      expect(sendEmail.mock.calls[0][2]).toBe('billing@acme.test')
+      expect(String(sendEmail.mock.calls[0][3])).toContain('Invoice Generation Issue')
+      expect(tagOf(sendEmail.mock.calls[0])).toEqual([{ name: 'charge_id', value: 'ch_1' }])
+      sendEmail.mockClear()
+      await realSendInvoice(ctxFor({ ...env, DEV_MODE: 'true', DEV_EMAIL: 'dev@example.test' }), 'cus_1', 'ch_1')
+      expect(sendEmail).toHaveBeenCalledTimes(1)
+      expect(sendEmail.mock.calls[0][2]).toBe('dev@example.test')
+    } finally {
+      getCompanyInfo.mockImplementation(async () => company)
+    }
   })
 })
 

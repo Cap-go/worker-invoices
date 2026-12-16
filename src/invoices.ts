@@ -1,4 +1,4 @@
-import { sendEmail } from "./email"
+import { chargeTag, sendEmail } from "./email"
 import { getCompanyInfo, getSubscriptionInfo, getCustomerData, getChargeData, getFormattedVatNumber, ChargeData } from "./stripe"
 import { createInvoicePDF } from "./pdf"
 import { billingUrl as buildBillingUrl, chargeBelongsToCustomer } from "./auth"
@@ -234,6 +234,8 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
       notifyEmail,
       `Invoice Generation Issue #${invoiceNumber}`,
       notificationContent,
+      [],
+      [chargeTag(chargeId)],
     )
     console.log(`Notification email sent to ${notifyEmail} about missing legal fields for invoice #${invoiceNumber}, charge ${chargeId}`)
     return c.json(
@@ -556,7 +558,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
       content: pdfBuffer.toString("base64"),
       mimeType: "application/pdf",
     },
-  ])
+  ], [chargeTag(chargeId)])
 
   console.log(`Invoice sent for charge ${chargeId} to ${recipientEmail} with invoice #${invoiceNumber}, Resend id ${resendId ?? 'unknown'}`)
   return 
