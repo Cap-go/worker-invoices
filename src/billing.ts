@@ -169,9 +169,13 @@ export const requestBillingLink = async (c: any) => {
       return c.json({ error: 'Email delivery is not configured' }, 503);
     }
 
-    // Create a billing portal session. Development mode mail goes to a shared
-    // mailbox, so the return link carries no customer token there.
-    const portalUrl = await createBillingPortalSession(c, customerId, await buildBillingUrl(c, customerId, { withToken: !devMode }));
+    // A portal session URL lets its holder manage the customer's billing on its
+    // own, so it is only created for the customer. Development mode mail goes
+    // to a shared mailbox and gets the plain billing page link instead, with no
+    // token and no portal session.
+    const portalUrl = devMode
+      ? await buildBillingUrl(c, customerId, { withToken: false })
+      : await createBillingPortalSession(c, customerId, await buildBillingUrl(c, customerId, { withToken: true }));
 
     // Send email with billing link using WorkerMailer
     const emailContent = `

@@ -126,6 +126,12 @@ app.post('/webhook/stripe', async (c) => {
       const chargeId = charge.id;
       
       if (customerId && chargeId) {
+        // Answer non-2xx when nothing can be delivered, so Stripe retries the
+        // event once DEV_EMAIL is set instead of dropping the invoice.
+        if (devDeliveryBlocked(c.env)) {
+          console.log('DEV_MODE is on but DEV_EMAIL is not set, asking Stripe to retry');
+          return c.json({ error: 'Email delivery is not configured' }, 503 as any);
+        }
         c.executionCtx.waitUntil(
           sendInvoice(c, customerId, chargeId)
         )

@@ -37,7 +37,7 @@ The project is primarily designed for subscription-based businesses and SaaS (So
    - `STRIPE_API_KEY`: Your Stripe API key. <a href="https://dashboard.stripe.com/apikeys" target="_blank">Go to Stripe API keys dashboard (create an unrestricted key for full access)</a>
    - `RESEND_API_KEY`: Your Resend API key for sending emails. <a href="https://resend.com/api-keys" target="_blank">Go to Resend API keys dashboard</a>
    - `CF_WORKER_DOMAIN`: Your Cloudflare Worker domain.
-   - `DEV_MODE`: Off unless set to `true`. In development mode every customer email goes to `DEV_EMAIL` instead of the customer, links in those emails carry no customer token, and nothing is sent when `DEV_EMAIL` is unset.
+   - `DEV_MODE`: Off unless set to `true`. In development mode every customer email goes to `DEV_EMAIL` instead of the customer, links in those emails carry no customer token, billing link emails get the plain billing page instead of a Stripe portal session, and nothing is sent when `DEV_EMAIL` is unset (the webhook answers 503 so Stripe retries later).
    - `DEV_EMAIL`: Test mailbox used only when `DEV_MODE` is `true`.
    - `API_SECRET`: Admin bearer token for `/api/send-invoice`, set with `wrangler secret put API_SECRET`. When it is unset, only customer link tokens are accepted.
    - `INVOICE_LINK_SECRET`: Separate key that signs customer billing links and Send Invoice buttons, set with `wrangler secret put INVOICE_LINK_SECRET`. Never reuse `API_SECRET` here. When it is unset, links carry no token and the billing page only offers to email a fresh link. Invoice emails are still sent.

@@ -238,6 +238,19 @@ describe('POST /api/request-billing-link', () => {
     expect(sendEmail).toHaveBeenCalledTimes(1)
     expect(sendEmail.mock.calls[0][2]).toBe('jane@customer.test')
   })
+
+  it('in DEV_MODE creates no portal session and sends only the plain billing link to DEV_EMAIL', async () => {
+    const token = await viewTokenFor('cus_1')
+    const res = await app.fetch(postJson('/api/request-billing-link', { customerId: 'cus_1', token }), { ...env, DEV_MODE: 'true', DEV_EMAIL: 'dev@example.test' }, ctx)
+    expect(res.status).toBe(200)
+    expect(createBillingPortalSession).not.toHaveBeenCalled()
+    expect(sendEmail).toHaveBeenCalledTimes(1)
+    expect(sendEmail.mock.calls[0][2]).toBe('dev@example.test')
+    const html = String(sendEmail.mock.calls[0][4])
+    expect(html).not.toContain('billing.stripe.test')
+    expect(html).not.toContain('token=')
+    expect(html).toContain('https://invoices.example.test/billing/cus_1')
+  })
 })
 
 describe('POST /api/request-fresh-link', () => {
@@ -292,6 +305,18 @@ describe('POST /webhook/stripe', () => {
     expect(res.status).toBe(200)
     expect(sendInvoice).toHaveBeenCalledTimes(1)
     expect(sendInvoice.mock.calls[0].slice(1, 3)).toEqual(['cus_1', 'ch_1'])
+  })
+
+  it('answers 503 and sends nothing in DEV_MODE without DEV_EMAIL, so Stripe retries', async () => {
+    const res = await app.fetch(await signed(event('charge.succeeded')), { ...env, DEV_MODE: 'true', DEV_EMAIL: '' }, ctx)
+    expect(res.status).toBe(503)
+    expect(sendInvoice).not.toHaveBeenCalled()
+  })
+
+  it('sends in DEV_MODE when DEV_EMAIL is set', async () => {
+    const res = await app.fetch(await signed(event('charge.succeeded')), { ...env, DEV_MODE: 'true', DEV_EMAIL: 'dev@example.test' }, ctx)
+    expect(res.status).toBe(200)
+    expect(sendInvoice).toHaveBeenCalledTimes(1)
   })
 
   it('accepts other signed events without sending', async () => {
