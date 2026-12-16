@@ -71,7 +71,7 @@ app.post('/api/send-invoice', async (c) => {
     }
 
     c.executionCtx.waitUntil(
-      sendInvoice(c, customerId, chargeId, charge)
+      sendInvoice(c, customerId, chargeId, charge).catch((error) => logSendFailure(chargeId, error))
     )
 
     return c.json({ message: 'Invoice sent successfully' }, 200 as any);
@@ -92,6 +92,13 @@ app.post('/api/request-billing-link', requestBillingLink);
 
 // Emails a fresh billing link to the address on file. Public, shows no data.
 app.post('/api/request-fresh-link', requestFreshLink);
+
+// Background sends report their failure with the charge ID, so each recovered
+// charge can be checked in the Worker logs.
+function logSendFailure(chargeId: string, error: unknown) {
+  const e = error as { type?: string; message?: string } | null
+  console.error(`Invoice send failed for charge ${chargeId}:`, e?.type ?? e?.message ?? 'unknown')
+}
 
 const webhookCryptoProvider = Stripe.createSubtleCryptoProvider();
 
@@ -133,7 +140,7 @@ app.post('/webhook/stripe', async (c) => {
           return c.json({ error: 'Email delivery is not configured' }, 503 as any);
         }
         c.executionCtx.waitUntil(
-          sendInvoice(c, customerId, chargeId)
+          sendInvoice(c, customerId, chargeId).catch((error) => logSendFailure(chargeId, error))
         )
 
         return c.json({ message: 'Invoice sent successfully' }, 200 as any);

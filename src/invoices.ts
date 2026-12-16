@@ -71,12 +71,12 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
   const recipientEmail = resolveRecipient(c.env, email)
 
   if (mandatoryFieldsMissing && !companyEmail) {
-    console.log("Mandatory legal fields for invoice are missing and no company email available to notify.")
+    console.log(`Mandatory legal fields for invoice are missing and no company email available to notify, charge ${chargeId}`)
     return c.json({ error: "Unable to generate invoice due to missing mandatory legal information" }, 500 as any)
   }
 
   if (mandatoryFieldsMissing) {
-    console.log(`Mandatory legal fields missing, sending notification to company email: ${companyEmail}`)
+    console.log(`Mandatory legal fields missing for charge ${chargeId}, sending notification to company email: ${companyEmail}`)
     const missingFields = []
     if (!companyName) missingFields.push("Company Name")
     if (!companyAddress) missingFields.push("Company Address")
@@ -225,7 +225,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
     // Same delivery policy as the customer email: DEV_MODE sends to DEV_EMAIL only, or nowhere.
     const notifyEmail = resolveRecipient(c.env, companyEmail)
     if (!notifyEmail) {
-      console.log("DEV_MODE is on but DEV_EMAIL is not set, not sending the legal information notification")
+      console.log(`DEV_MODE is on but DEV_EMAIL is not set, not sending the legal information notification, charge ${chargeId}`)
       return c.json({ error: "Invoice generation halted due to missing mandatory legal information" }, 500 as any)
     }
     await sendEmail(
@@ -235,7 +235,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
       `Invoice Generation Issue #${invoiceNumber}`,
       notificationContent,
     )
-    console.log(`Notification email sent to ${notifyEmail} about missing legal fields for invoice #${invoiceNumber}`)
+    console.log(`Notification email sent to ${notifyEmail} about missing legal fields for invoice #${invoiceNumber}, charge ${chargeId}`)
     return c.json(
       { error: "Invoice generation halted due to missing mandatory legal information, notification sent to company" },
       500 as any,
@@ -272,7 +272,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
 
   // Construct email content with Stripe-like styling
   if (!recipientEmail) {
-    console.log(devMode ? "DEV_MODE is on but DEV_EMAIL is not set, not sending invoice" : "Customer has no email, not sending invoice")
+    console.log(devMode ? "DEV_MODE is on but DEV_EMAIL is not set, not sending invoice" : "Customer has no email, not sending invoice", `charge ${chargeId}`)
     return
   }
 
@@ -549,7 +549,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
   )
 
   // Send email using nodemailer
-  console.log("Sending email to", recipientEmail)
+  console.log(`Sending invoice for charge ${chargeId} to ${recipientEmail}`)
   await sendEmail(c, c.env.EMAIL_FROM, recipientEmail, `Invoice from ${companyName}`, emailContent, [
     {
       filename: `invoice_${invoiceNumber}.pdf`,
@@ -558,7 +558,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
     },
   ])
 
-  console.log(`Email sent to ${recipientEmail} with invoice #${invoiceNumber}`)
+  console.log(`Invoice sent for charge ${chargeId} to ${recipientEmail} with invoice #${invoiceNumber}`)
   return 
 }
 

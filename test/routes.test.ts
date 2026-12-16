@@ -319,6 +319,21 @@ describe('POST /webhook/stripe', () => {
     expect(sendInvoice).toHaveBeenCalledTimes(1)
   })
 
+  it('logs a failed background send with the charge ID', async () => {
+    sendInvoice.mockImplementationOnce(async () => { throw Object.assign(new Error('rate limited'), { type: 'rate_limit_exceeded' }) })
+    const errors: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { errors.push(args) }
+    try {
+      const res = await app.fetch(await signed(event('charge.succeeded')), env, ctx)
+      expect(res.status).toBe(200)
+      await settle()
+    } finally {
+      console.error = original
+    }
+    expect(errors).toContainEqual(['Invoice send failed for charge ch_1:', 'rate_limit_exceeded'])
+  })
+
   it('accepts other signed events without sending', async () => {
     const res = await app.fetch(await signed(event('customer.updated')), env, ctx)
     expect(res.status).toBe(200)
