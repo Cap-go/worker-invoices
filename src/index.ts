@@ -18,7 +18,8 @@ const app = new Hono<{
   }
 }>();
 
-app.use('*', logger());
+// Log method and path only: billing links carry a customer token in the query string.
+app.use('*', logger((message: string, ...rest: string[]) => console.log(message.replace(/\?\S*/g, ''), ...rest)));
 
 // API endpoint for sending invoices manually
 app.post('/api/send-invoice', async (c) => {

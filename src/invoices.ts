@@ -206,6 +206,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
               <h3>Method 2: POST Request</h3>
               <div class="code-block">
               URL: ${webhookUrlPost}
+              Header: Authorization: Bearer &lt;API_SECRET&gt;
               
               Payload:
               {

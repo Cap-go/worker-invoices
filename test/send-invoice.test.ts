@@ -63,3 +63,19 @@ describe('POST /api/send-invoice', () => {
     expect(res.status).toBe(401)
   })
 })
+
+describe('request logging', () => {
+  it('does not log query strings', async () => {
+    const lines: string[] = []
+    const original = console.log
+    console.log = (...args: unknown[]) => { lines.push(args.join(' ')) }
+    try {
+      await app.fetch(new Request('http://localhost/billing-missing-route?token=deadbeef'), {}, ctx)
+    }
+    finally {
+      console.log = original
+    }
+    expect(lines.length).toBeGreaterThan(0)
+    expect(lines.join('\n')).not.toContain('deadbeef')
+  })
+})

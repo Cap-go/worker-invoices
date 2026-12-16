@@ -52,7 +52,7 @@ The project is primarily designed for subscription-based businesses and SaaS (So
 To give customers access to their billing history and invoices, you can provide them with a direct link to their billing page. The URL format is `https://your-worker-domain/billing/<customer-id>`. Here's how you can generate and send this link:
 
 1. **The Customer ID**: Use the Stripe customer ID as main identifier
-2. **Construct the URL**: Combine your Cloudflare Worker domain with the encoded ID to form the full URL, e.g., `https://your-worker-domain/billing/${customerId}`.
+2. **Construct the URL**: Use the links the worker generates (invoice emails and the billing portal return URL already include them). They look like `https://your-worker-domain/billing/<customer-id>?token=<customer-token>`, where `customer-token` is the hex HMAC-SHA256 of `customer:<customer-id>` keyed with `API_SECRET` (see `customerToken` and `billingUrl` in `src/auth.ts`). Compute it server-side only, never in customer-facing code. A link without a valid token still shows billing history, but its Send Invoice button returns 401.
 3. **Send the URL**: Include this URL in your communications with the customer, such as in the invoice email (which is already implemented in this project), or through other channels like a customer portal or notification system.
 
 This link will direct the customer to a page where they can view all past charges, download invoices, and access the Stripe billing portal to update their billing information.

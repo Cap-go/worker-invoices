@@ -3,13 +3,13 @@ import { getWebhookEndpoints, getCompanyInfo, CompanyInfo } from './stripe';
 
 export const home = async (c: any) => {
     try {
-      console.log('c.env', c.env);
       // Check for missing environment variables
       const missingVars = [];
       if (!c.env.STRIPE_API_KEY) missingVars.push('STRIPE_API_KEY');
       if (!c.env.RESEND_API_KEY) missingVars.push('RESEND_API_KEY');
       if (!c.env.CF_WORKER_DOMAIN) missingVars.push('CF_WORKER_DOMAIN');
       if (!c.env.EMAIL_FROM) missingVars.push('EMAIL_FROM');
+      if (!c.env.API_SECRET) missingVars.push('API_SECRET');
   
       // Check webhook status
       let webhookStatus = 'Unknown';
