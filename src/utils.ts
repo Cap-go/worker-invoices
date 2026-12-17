@@ -348,9 +348,9 @@ function getCopyExampleScript(cfWorkerDomain: string) {
       var body = JSON.stringify({ customerId: 'your-customer-id', chargeId: 'your-charge-id' }, null, 2);
       var text = '';
       if (type === 'curl') {
-        text = \`curl -X POST '\${url}' -H 'Content-Type: application/json' -d '\${body.replace(/'/g, "'\\''")}\`\`;
+        text = \`curl -X POST '\${url}' -H 'Content-Type: application/json' -H 'Authorization: Bearer <API_SECRET>' -d '\${body.replace(/'/g, "'\\''")}\`\`;
       } else {
-        text = \`fetch('\${url}', {\n  method: 'POST',\n  headers: { 'Content-Type': 'application/json' },\n  body: JSON.stringify({ customerId: 'your-customer-id', chargeId: 'your-charge-id' })\n})\`;
+        text = \`fetch('\${url}', {\n  method: 'POST',\n  headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer <API_SECRET>' },\n  body: JSON.stringify({ customerId: 'your-customer-id', chargeId: 'your-charge-id' })\n})\`;
       }
       navigator.clipboard.writeText(text);
       alert('Copied to clipboard');

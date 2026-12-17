@@ -1,9 +1,12 @@
-import { sendEmail } from "./email"
-import { getCompanyInfo, getSubscriptionInfo, getCustomerData, getChargeData, getFormattedVatNumber } from "./stripe"
+import { chargeTag, kindTag, sendEmail } from "./email"
+import { getCompanyInfo, getSubscriptionInfo, getCustomerData, getChargeData, getFormattedVatNumber, ChargeData } from "./stripe"
 import { createInvoicePDF } from "./pdf"
+import { billingUrl as buildBillingUrl, chargeBelongsToCustomer } from "./auth"
+import { isDevMode, resolveRecipient } from "./delivery"
 
 // Helper function to send invoice
-export async function sendInvoice(c: any, customerId: string, chargeId: string) {
+// The manual route passes the charge it already fetched, so Stripe is read once.
+export async function sendInvoice(c: any, customerId: string, chargeId: string, prefetchedCharge?: ChargeData) {
   // Fetch customer data from Stripe
   console.log("Fetching customer data from Stripe")
   const customerData = await getCustomerData(c, customerId)
@@ -12,7 +15,11 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
 
   // Fetch specific charge for the customer
   console.log("Fetching charge data from Stripe")
-  const chargeData = await getChargeData(c, chargeId)
+  const chargeData = prefetchedCharge ?? await getChargeData(c, chargeId)
+  if (!chargeBelongsToCustomer(chargeData, customerId)) {
+    console.log("Charge does not belong to customer, not sending invoice", chargeId)
+    return
+  }
   const chargeDate = chargeData.created
     ? formatDateInWords(new Date(chargeData.created * 1000))
     : "N/A"
@@ -59,23 +66,22 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
   const invoiceNumber = `${datePart}${hash.toString().padStart(5, "0")}`
 
   // Check for mandatory legal fields for invoice
-  const isDevMode = c.env.DEV_MODE === "true"
+  const devMode = isDevMode(c.env)
   const mandatoryFieldsMissing = !companyName || !companyAddress || !companyEmail || !formattedVatNumber
-  const recipientEmail = isDevMode ? "martindonadieu@gmail.com" : email
+  const recipientEmail = resolveRecipient(c.env, email)
 
   if (mandatoryFieldsMissing && !companyEmail) {
-    console.log("Mandatory legal fields for invoice are missing and no company email available to notify.")
+    console.log(`Mandatory legal fields for invoice are missing and no company email available to notify, charge ${chargeId}`)
     return c.json({ error: "Unable to generate invoice due to missing mandatory legal information" }, 500 as any)
   }
 
   if (mandatoryFieldsMissing) {
-    console.log(`Mandatory legal fields missing, sending notification to company email: ${companyEmail}`)
+    console.log(`Mandatory legal fields missing for charge ${chargeId}, sending notification to company email: ${companyEmail}`)
     const missingFields = []
     if (!companyName) missingFields.push("Company Name")
     if (!companyAddress) missingFields.push("Company Address")
     if (!companyEmail) missingFields.push("Company Email")
     if (!formattedVatNumber) missingFields.push("VAT ID")
-    const webhookUrlGet = `https://${c.env.CF_WORKER_DOMAIN}/api/send-invoice?customerId=${customerId}&chargeId=${chargeId}`
     const webhookUrlPost = `https://${c.env.CF_WORKER_DOMAIN}/api/send-invoice`
     const notificationContent = `
       <html>
@@ -195,12 +201,10 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
               <p>Please update your Stripe account with the required business information.</p>
               <p>Once updated, you can resend the invoice using one of the following methods:</p>
               
-              <h3>Method 1: GET Request</h3>
-              <div class="code-block">${webhookUrlGet}</div>
-              
-              <h3>Method 2: POST Request</h3>
+              <h3>POST Request</h3>
               <div class="code-block">
               URL: ${webhookUrlPost}
+              Header: Authorization: Bearer &lt;API_SECRET&gt;
               
               Payload:
               {
@@ -218,14 +222,22 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
         </body>
       </html>
     `
+    // Same delivery policy as the customer email: DEV_MODE sends to DEV_EMAIL only, or nowhere.
+    const notifyEmail = resolveRecipient(c.env, companyEmail)
+    if (!notifyEmail) {
+      console.log(`DEV_MODE is on but DEV_EMAIL is not set, not sending the legal information notification, charge ${chargeId}`)
+      return c.json({ error: "Invoice generation halted due to missing mandatory legal information" }, 500 as any)
+    }
     await sendEmail(
       c,
       c.env.EMAIL_FROM,
-      companyEmail,
+      notifyEmail,
       `Invoice Generation Issue #${invoiceNumber}`,
       notificationContent,
+      [],
+      [chargeTag(chargeId), kindTag('legal_notice')],
     )
-    console.log(`Notification email sent to ${companyEmail} about missing legal fields for invoice #${invoiceNumber}`)
+    console.log(`Notification email sent to ${notifyEmail} about missing legal fields for invoice #${invoiceNumber}, charge ${chargeId}`)
     return c.json(
       { error: "Invoice generation halted due to missing mandatory legal information, notification sent to company" },
       500 as any,
@@ -261,7 +273,13 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
   }
 
   // Construct email content with Stripe-like styling
-  const billingUrl = `https://${c.env.CF_WORKER_DOMAIN}/billing/${customerId}`
+  if (!recipientEmail) {
+    console.log(devMode ? "DEV_MODE is on but DEV_EMAIL is not set, not sending invoice" : "Customer has no email, not sending invoice", `charge ${chargeId}`)
+    return
+  }
+
+  // Development mode mail goes to a shared mailbox: never include the customer token there.
+  const billingUrl = await buildBillingUrl(c, customerId, { withToken: !devMode })
   const stripeCustomerPortalUrl = `https://billing.stripe.com/p/login/customer/${customerId}`
 
   const emailContent = `
@@ -512,7 +530,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
               </div>
 
               <div style="margin-top: 20px; font-size: 14px;">
-                <a href="https://${c.env.CF_WORKER_DOMAIN}/billing/${customerId}" style="color: #635bff; text-decoration: none;">View all past invoices</a>
+                <a href="${billingUrl}" style="color: #635bff; text-decoration: none;">View all past invoices</a>
               </div>
             </div>
           </div>
@@ -533,16 +551,17 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string) 
   )
 
   // Send email using nodemailer
-  console.log("Sending email to", recipientEmail)
-  await sendEmail(c, c.env.EMAIL_FROM, recipientEmail, `Invoice from ${companyName}`, emailContent, [
+  console.log(`Sending invoice for charge ${chargeId} to ${recipientEmail}`)
+  const emailKind = devMode ? 'dev_invoice' : 'customer_invoice'
+  const resendId = await sendEmail(c, c.env.EMAIL_FROM, recipientEmail, `Invoice from ${companyName}`, emailContent, [
     {
       filename: `invoice_${invoiceNumber}.pdf`,
       content: pdfBuffer.toString("base64"),
       mimeType: "application/pdf",
     },
-  ])
+  ], [chargeTag(chargeId), kindTag(emailKind)])
 
-  console.log(`Email sent to ${recipientEmail} with invoice #${invoiceNumber}`)
+  console.log(`Invoice sent for charge ${chargeId} (${emailKind}) to ${recipientEmail} with invoice #${invoiceNumber}, Resend id ${resendId ?? 'unknown'}`)
   return 
 }
 

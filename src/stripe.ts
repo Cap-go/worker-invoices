@@ -10,7 +10,8 @@ let stripe: Stripe | null = null;
 function initStripe(apiKey: string) {
   if (!stripe) {
     stripe = new Stripe(apiKey, {
-      apiVersion: '2025-04-30.basil',
+      // Pinned API version kept on purpose; the SDK types only list its latest version.
+      apiVersion: '2025-04-30.basil' as Stripe.StripeConfig['apiVersion'],
       typescript: true,
     });
   }
@@ -70,6 +71,7 @@ export interface ChargeData {
   };
   created: number;
   id: string;
+  customer: string | null;
 }
 
 /**
@@ -108,7 +110,8 @@ export async function getCustomerData(c: any, customerId: string): Promise<Custo
   const taxId = customer.tax_ids?.data[0].value;
   return {
     name: customer.name || 'Unknown',
-    email: customer.email || 'Unknown',
+    // No placeholder: an empty email means no address on file, never a recipient.
+    email: customer.email || '',
     address: customer.address as CustomerAddress || undefined,
     vatId: taxId ? await getFormattedVatNumber(c, taxId) : 'Unknown',
   };
@@ -121,7 +124,7 @@ export async function getCustomerData(c: any, customerId: string): Promise<Custo
  */
 export async function getCompanyInfo(c: any): Promise<CompanyInfo> {
   const stripeClient = initStripe(c.env.STRIPE_API_KEY);
-  const account = await stripeClient.accounts.retrieve();
+  const account = await stripeClient.accounts.retrieveCurrent();
   let companyInfo: CompanyInfo = { 
     name: 'Not Set', 
     address: 'Not Set', 
@@ -399,6 +402,7 @@ export async function getCustomerCharges(c: any, customerId: string): Promise<Ar
     currency: charge.currency,
     description: charge.description || 'No description',
     payment_method_details: charge.payment_method_details as { type: string; card: { brand: string; last4: string } },
+    customer: typeof charge.customer === 'string' ? charge.customer : charge.customer?.id ?? null,
   }));
 }
 
@@ -419,6 +423,7 @@ export async function getChargeData(c: any, chargeId: string): Promise<ChargeDat
     currency: charge.currency,
     description: charge.description || 'No description',
     payment_method_details: charge.payment_method_details as { type: string; card: { brand: string; last4: string } },
+    customer: typeof charge.customer === 'string' ? charge.customer : charge.customer?.id ?? null,
   };
 }
 
@@ -482,7 +487,7 @@ export async function createWebhookEndpoint(c: any, url: string, events: string[
  */
 export async function getAccountInfo(c: any): Promise<any> {
   const stripeClient = initStripe(c.env.STRIPE_API_KEY);
-  return await stripeClient.accounts.retrieve();
+  return await stripeClient.accounts.retrieveCurrent();
 }
 
 export const formatCurrency = (amount: number, currency = "usd") => {
