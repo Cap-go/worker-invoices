@@ -8,6 +8,15 @@ export function chargeTag(chargeId: string): EmailTag {
   return { name: 'charge_id', value: chargeId.replace(/[^A-Za-z0-9_-]/g, '_') };
 }
 
+export type EmailKind = 'customer_invoice' | 'dev_invoice' | 'legal_notice';
+
+// Which message this is: only 'customer_invoice' is an invoice delivered to the
+// customer. Development invoices (sent to DEV_EMAIL) and legal information
+// notices (sent to the company) carry the same charge_id but are not.
+export function kindTag(kind: EmailKind): EmailTag {
+  return { name: 'email_kind', value: kind };
+}
+
 export const sendEmail = async (c: any, from: string, to: string, subject: string, html: string, attachments: any[] = [], tags: EmailTag[] = []) => {
     const resend = new Resend(c.env.RESEND_API_KEY);
 

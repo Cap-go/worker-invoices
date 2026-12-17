@@ -212,7 +212,7 @@ export const home = async (c: any) => {
                 <span class="code-url">https://${c.env.CF_WORKER_DOMAIN}/webhook/stripe</span>
               </div>
             </div>
-            <p class="text-gray-700 mt-2">Note: Webhook signature verification is <span class="font-semibold text-red-600">not implemented</span>. The only action possible is sending an invoice if you have the <code>customerId</code> and <code>chargeId</code>, which is secure for this use case.</p>
+            <p class="text-gray-700 mt-2">Note: the webhook needs <code>STRIPE_WEBHOOK_SECRET</code> and every request must carry a valid <code>Stripe-Signature</code>; without the secret all webhook calls are rejected. Manual sends through <code>/api/send-invoice</code> need the <code>API_SECRET</code> bearer token or a send token bound to that customer and charge.</p>
           </div>
         </div>
       `;

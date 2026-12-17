@@ -171,7 +171,7 @@ describe('sendInvoice delivery policy (real sender)', () => {
     const call = sendEmail.mock.calls[0]
     expect(call[2]).toBe('jane@customer.test')
     expect(String(call[4])).toMatch(/billing\/cus_1\?token=/)
-    expect(tagOf(call)).toEqual([{ name: 'charge_id', value: 'ch_1' }])
+    expect(tagOf(call)).toEqual([{ name: 'charge_id', value: 'ch_1' }, { name: 'email_kind', value: 'customer_invoice' }])
   })
 
   it('development: sends only to DEV_EMAIL and the link carries no token', async () => {
@@ -181,6 +181,7 @@ describe('sendInvoice delivery policy (real sender)', () => {
     expect(call[2]).toBe('dev@example.test')
     expect(String(call[4])).toContain('billing/cus_1')
     expect(String(call[4])).not.toContain('token=')
+    expect(tagOf(call)).toEqual([{ name: 'charge_id', value: 'ch_1' }, { name: 'email_kind', value: 'dev_invoice' }])
   })
 
   it('sends nothing when the customer has no email on file', async () => {
@@ -196,7 +197,7 @@ describe('sendInvoice delivery policy (real sender)', () => {
       expect(sendEmail).toHaveBeenCalledTimes(1)
       expect(sendEmail.mock.calls[0][2]).toBe('billing@acme.test')
       expect(String(sendEmail.mock.calls[0][3])).toContain('Invoice Generation Issue')
-      expect(tagOf(sendEmail.mock.calls[0])).toEqual([{ name: 'charge_id', value: 'ch_1' }])
+      expect(tagOf(sendEmail.mock.calls[0])).toEqual([{ name: 'charge_id', value: 'ch_1' }, { name: 'email_kind', value: 'legal_notice' }])
       sendEmail.mockClear()
       await realSendInvoice(ctxFor({ ...env, DEV_MODE: 'true', DEV_EMAIL: 'dev@example.test' }), 'cus_1', 'ch_1')
       expect(sendEmail).toHaveBeenCalledTimes(1)

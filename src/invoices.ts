@@ -1,4 +1,4 @@
-import { chargeTag, sendEmail } from "./email"
+import { chargeTag, kindTag, sendEmail } from "./email"
 import { getCompanyInfo, getSubscriptionInfo, getCustomerData, getChargeData, getFormattedVatNumber, ChargeData } from "./stripe"
 import { createInvoicePDF } from "./pdf"
 import { billingUrl as buildBillingUrl, chargeBelongsToCustomer } from "./auth"
@@ -235,7 +235,7 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
       `Invoice Generation Issue #${invoiceNumber}`,
       notificationContent,
       [],
-      [chargeTag(chargeId)],
+      [chargeTag(chargeId), kindTag('legal_notice')],
     )
     console.log(`Notification email sent to ${notifyEmail} about missing legal fields for invoice #${invoiceNumber}, charge ${chargeId}`)
     return c.json(
@@ -552,15 +552,16 @@ export async function sendInvoice(c: any, customerId: string, chargeId: string, 
 
   // Send email using nodemailer
   console.log(`Sending invoice for charge ${chargeId} to ${recipientEmail}`)
+  const emailKind = devMode ? 'dev_invoice' : 'customer_invoice'
   const resendId = await sendEmail(c, c.env.EMAIL_FROM, recipientEmail, `Invoice from ${companyName}`, emailContent, [
     {
       filename: `invoice_${invoiceNumber}.pdf`,
       content: pdfBuffer.toString("base64"),
       mimeType: "application/pdf",
     },
-  ], [chargeTag(chargeId)])
+  ], [chargeTag(chargeId), kindTag(emailKind)])
 
-  console.log(`Invoice sent for charge ${chargeId} to ${recipientEmail} with invoice #${invoiceNumber}, Resend id ${resendId ?? 'unknown'}`)
+  console.log(`Invoice sent for charge ${chargeId} (${emailKind}) to ${recipientEmail} with invoice #${invoiceNumber}, Resend id ${resendId ?? 'unknown'}`)
   return 
 }
 
