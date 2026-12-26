@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@cloudflare/puppeteer": "^2.0.0",
-    "hono": "^4.7.7",
+    "hono": "^5.0.0",
     "jspdf": "^3.0.1",
     "resend": "^4.0.0",
     "stripe": "^23.0.0"
