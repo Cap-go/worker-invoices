@@ -392,3 +392,11 @@ function getFormSubmitScript() {
     }
   </script>`;
 }
+
+// Narrows a parsed JSON body to an object with unknown fields, so each field
+// still has to be validated. Anything that is not a plain object becomes {}.
+export function toJsonObject(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}

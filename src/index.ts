@@ -8,6 +8,7 @@ import { webhookInit } from './webhook';
 import { canAct, chargeBelongsToCustomer, isStripeId } from './auth';
 import { getChargeData, ChargeData } from './stripe';
 import { devDeliveryBlocked, isStripeMissingResource } from './delivery';
+import { toJsonObject } from './utils';
 
 export type Bindings = {
   STRIPE_API_KEY: string;
@@ -29,7 +30,8 @@ app.use('*', logger((message: string, ...rest: string[]) => console.log(message.
 // API endpoint for sending invoices manually
 app.post('/api/send-invoice', async (c) => {
   try {
-    const { customerId, chargeId, token } = await c.req.json();
+    // Malformed or non-object JSON becomes an empty body and gets the 400 below.
+    const { customerId, chargeId, token } = toJsonObject(await c.req.json().catch(() => null));
     
     if (!isStripeId(customerId)) {
       return c.json({ error: 'Customer ID is required' }, 400 as any);

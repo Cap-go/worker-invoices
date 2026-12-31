@@ -114,6 +114,26 @@ describe('POST /api/send-invoice auth', () => {
     const res = await app.fetch(post({ customerId: 'cus_1|x', chargeId: 'ch_1' }, { Authorization: 'Bearer s3cret' }), env, ctx)
     expect(res.status).toBe(400)
   })
+
+  it('rejects bodies that are not JSON objects', async () => {
+    for (const body of ['', '{not json', 'null', '42', '"cus_1"', '[]']) {
+      const req = new Request('http://localhost/api/send-invoice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer s3cret' },
+        body,
+      })
+      const res = await app.fetch(req, env, ctx)
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({ error: 'Customer ID is required' })
+    }
+  })
+
+  it('rejects fields of the wrong type', async () => {
+    const admin = { Authorization: 'Bearer s3cret' }
+    expect((await app.fetch(post({ customerId: 42, chargeId: 'ch_1' }, admin), env, ctx)).status).toBe(400)
+    expect((await app.fetch(post({ customerId: 'cus_1', chargeId: ['ch_1'] }, admin), env, ctx)).status).toBe(400)
+    expect((await app.fetch(post({ customerId: 'cus_1', chargeId: 'ch_1', token: { a: 1 } }), env, ctx)).status).toBe(401)
+  })
 })
 
 describe('request logging', () => {
